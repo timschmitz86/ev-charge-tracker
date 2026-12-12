@@ -6,7 +6,6 @@ Thanks for your interest in contributing to EV Charge Tracker.
 
 - Backend: .NET 10 SDK
 - Frontend: Node.js 18+
-- Vehicle service: Python 3.13+
 
 ### Run locally
 
@@ -24,23 +23,12 @@ npm install
 npm run dev
 ```
 
-```bash
-# Vehicle service
-cd vehicle-service
-python -m venv .venv
-. .venv/bin/activate  # PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8100
-```
-
 ## Pull Requests
 
 - Keep changes focused and explain the rationale.
 - Update documentation for user-facing changes.
 - Add tests when feasible (especially for new logic).
 - Ensure `npm run lint` and `dotnet build` pass before requesting review.
-- Ensure `pytest` passes for vehicle service changes.
-
 ## Running Tests
 
 ```bash
@@ -49,15 +37,6 @@ cd backend
 dotnet test CarCharge.Api.Tests/CarCharge.Api.Tests.csproj
 ```
 
-```bash
-# Vehicle service tests
-cd vehicle-service
-python -m venv .venv
-. .venv/bin/activate  # PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pip install pytest
-pytest tests/
-```
 
 ## Code Style
 

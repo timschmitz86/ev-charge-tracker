@@ -63,9 +63,8 @@ jobs:
 
           backend_changes="$(mktemp)"
           frontend_changes="$(mktemp)"
-          vehicle_changes="$(mktemp)"
           shared_changes="$(mktemp)"
-          trap 'rm -f "$backend_changes" "$frontend_changes" "$vehicle_changes" "$shared_changes"' EXIT
+          trap 'rm -f "$backend_changes" "$frontend_changes" "$shared_changes"' EXIT
 
           while IFS=$'\x1f' read -r sha subject; do
             [[ -z "$sha" ]] && continue
@@ -75,8 +74,6 @@ jobs:
               category="backend"
             elif [[ -n "$paths" ]] && ! grep -qvE '^frontend/' <<< "$paths" && grep -qE '^frontend/' <<< "$paths"; then
               category="frontend"
-            elif [[ -n "$paths" ]] && ! grep -qvE '^vehicle-service/' <<< "$paths" && grep -qE '^vehicle-service/' <<< "$paths"; then
-              category="vehicle"
             fi
             printf '%s\n' "- [${subject}](https://github.com/${REPOSITORY}/commit/${sha})" >> "${category}_changes"
           done < <(git log --reverse --format='%H%x1f%s' "$range")
@@ -107,7 +104,6 @@ jobs:
             printf 'Changes since %s.\n\n' "$changes_since"
             component_section 'Backend' backend "$backend_changes"
             component_section 'Frontend' frontend "$frontend_changes"
-            component_section 'Vehicle service' vehicle-service "$vehicle_changes"
             echo '## Shared or cross-component changes'
             echo
             if [[ -s "$shared_changes" ]]; then

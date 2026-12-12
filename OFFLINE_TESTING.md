@@ -271,7 +271,7 @@ This guide provides comprehensive instructions for testing the offline start/sto
    - Return to main list (no active session)
    - Open Start Charging form
    - **Expected**: Car Mileage field is EMPTY (not auto-filled)
-   - **Reason**: Network unavailable, vehicle service not called
+   - **Reason**: Network unavailable, vehicle mileage provider not called
 
 4. **Manually Enter Mileage** (Offline)
    - Enter Car Mileage: `45231` (manually type in value)
@@ -288,7 +288,7 @@ This guide provides comprehensive instructions for testing the offline start/sto
    - Finish current session (Meter End: `1250.00`)
    - Back to Not Charging state
    - **Expected**: Start form Car Mileage field auto-fills again with current vehicle mileage
-   - **Timing**: May take 1-2 seconds for vehicle service to fetch fresh data
+   - **Timing**: May take 1-2 seconds for the configured vehicle mileage provider to fetch fresh data
 
 ---
 
