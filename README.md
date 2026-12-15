@@ -139,10 +139,9 @@ Copy `env.sample` to `.env` in the repo root and adjust values:
 | `MQTT_PASSWORD` | MQTT password | - |
 | `MQTT_TOPIC_PREFIX` | Base topic prefix | `ev-charge-tracker` |
 | `MQTT_TLS` | Enable TLS | `false` |
-| `MQTT_TLS_CA_FILE` | Optional CA certificate file for broker verification | - |
 | `MQTT_CLIENT_ID` | MQTT client ID | `ev-charge-tracker` |
 | `MQTT_KEEPALIVE_SECONDS` | MQTT keepalive interval | `60` |
-| `MQTT_QOS` | MQTT QoS (`0`, `1`, or `2`; QoS `2` is capped at `1`) | `0` |
+| `MQTT_QOS` | MQTT QoS (`0`, `1`, or `2`) | `0` |
 | `MQTT_RETAIN` | Retain published state/event messages | `false` |
 | `ELECTRICITY_COST_PER_KWH` | Environment fallback for electricity cost | `0.30000` |
 | `TRAEFIK_ENABLE` | Enable Traefik labels (prod compose) | `true` |
@@ -395,7 +394,7 @@ This project is licensed under **GPL-3.0-or-later**.
 
 - Frontend (MIT): `react`, `react-dom`, `react-router-dom`, `vite`, `vite-plugin-pwa`, `eslint`, `@eslint/js`, `@vitejs/plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `@types/react`, `@types/react-dom`
 - Frontend (Apache-2.0): `sharp`
-- Backend (MIT): `Microsoft.AspNetCore.OpenApi`
+- Backend (MIT): `Microsoft.AspNetCore.OpenApi`, `MQTTnet`
 
 ### Contributing and Security
 
@@ -435,7 +434,7 @@ The provider requests only odometer data, retries rate-limit and transient serve
 
 Set `MQTT_ENABLED=true` to publish charging activity and remote-configure the electricity cost. MQTT is disabled by default. An unavailable broker or invalid broker settings are logged and never prevent the charging API from operating.
 
-MQTT passwords are not logged. With `MQTT_TLS=true`, the broker is verified using the system trust store or the optional PEM certificate configured by `MQTT_TLS_CA_FILE`.
+MQTT passwords are not logged. With `MQTT_TLS=true`, the broker is verified using the system trust store.
 
 ### Topics
 

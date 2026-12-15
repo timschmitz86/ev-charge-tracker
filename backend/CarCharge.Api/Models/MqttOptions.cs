@@ -11,7 +11,6 @@ public class MqttOptions
     public string? Password { get; set; }
     public string TopicPrefix { get; set; } = "ev-charge-tracker";
     public bool UseTls { get; set; } = false;
-    public string? TlsCaFile { get; set; }
     public string ClientId { get; set; } = "ev-charge-tracker";
     public int KeepaliveSeconds { get; set; } = 60;
     public int QoS { get; set; } = 0;

@@ -19,7 +19,6 @@ services:
       - Mqtt__Password=${MQTT_PASSWORD:-}
       - Mqtt__TopicPrefix=${MQTT_TOPIC_PREFIX:-ev-charge-tracker}
       - Mqtt__UseTls=${MQTT_TLS:-false}
-      - Mqtt__TlsCaFile=${MQTT_TLS_CA_FILE:-}
       - Mqtt__ClientId=${MQTT_CLIENT_ID:-ev-charge-tracker}
       - Mqtt__KeepaliveSeconds=${MQTT_KEEPALIVE_SECONDS:-60}
       - Mqtt__QoS=${MQTT_QOS:-0}

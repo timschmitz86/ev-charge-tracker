@@ -2,6 +2,7 @@ using Xunit;
 using Moq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using CarCharge.Api.Interfaces;
 using CarCharge.Api.Models;
 using CarCharge.Api.Services;
 
@@ -206,6 +207,60 @@ public class ChargingServiceTests : IDisposable
     }
 
     [Fact]
+    public void EnvironmentCost_IsUsedForNewDataFile()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                { "DataFilePath", Path.Combine(Path.GetTempPath(), $"mqtt_cost_{Guid.NewGuid()}.json") },
+                { "ELECTRICITY_COST_PER_KWH", "0.42" }
+            })
+            .Build();
+        var logger = new Mock<ILogger<ChargingService>>();
+
+        var service = new ChargingService(config, logger.Object);
+
+        Assert.Equal(0.42m, service.GetKwCost());
+        File.Delete(config["DataFilePath"]!);
+    }
+
+    [Fact]
+    public void PersistedCost_TakesPrecedenceOverEnvironmentOnReload()
+    {
+        _service.SetKwCost(0.55m);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                { "DataFilePath", _testDataFile },
+                { "ELECTRICITY_COST_PER_KWH", "0.42" }
+            })
+            .Build();
+
+        var reloaded = new ChargingService(
+            config,
+            new Mock<ILogger<ChargingService>>().Object);
+
+        Assert.Equal(0.55m, reloaded.GetKwCost());
+    }
+
+    [Fact]
+    public void ChargingEvents_ArePublishedThroughEventInterface()
+    {
+        var publisher = new Mock<IChargingEventPublisher>();
+        var service = new ChargingService(_config, _mockLogger.Object, publisher.Object);
+
+        var session = service.StartCharging(new StartChargingRequest
+        {
+            KmStand = 1000,
+            MeterStart = 100m
+        });
+        var entry = service.FinishCharging(new FinishChargingRequest { MeterEnd = 125m });
+
+        publisher.Verify(p => p.ChargingStarted(session), Times.Once);
+        publisher.Verify(p => p.ChargingFinished(entry), Times.Once);
+    }
+
+    [Fact]
     public void FinishCharging_UsesCostSnapshotCapturedAtStart()
     {
         _service.SetKwCost(0.42m);
@@ -218,7 +273,7 @@ public class ChargingServiceTests : IDisposable
         _service.SetKwCost(0.55m);
         var entry = _service.FinishCharging(new FinishChargingRequest { MeterEnd = 125m });
 
-        Assert.Equal(0.42m, session.CostPerKwh);
+        Assert.Equal(0.42m, session.KwCostAtStart);
         Assert.Equal(0.42m, entry.KwCostAtTime);
         Assert.True(entry.KwCostAtTime.HasValue);
         Assert.Equal(25m * 0.42m, entry.ChargedKwh * entry.KwCostAtTime!.Value);
