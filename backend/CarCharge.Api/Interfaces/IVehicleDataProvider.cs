@@ -2,7 +2,7 @@ namespace CarCharge.Api.Interfaces;
 
 /// <summary>
 /// Abstraction for retrieving vehicle data (mileage, etc.).
-/// Implementations may call a remote vehicle integration service or return null (disabled).
+/// Implementations may call a configured vehicle integration provider or return null (disabled).
 /// </summary>
 public interface IVehicleDataProvider
 {

@@ -38,15 +38,6 @@ updates:
       - "dependencies"
       - "backend"
 
-  # Vehicle service (pip)
-  - package-ecosystem: "pip"
-    directory: "/vehicle-service"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-      - "vehicle-service"
-
   # Docker base images — backend
   - package-ecosystem: "docker"
     directory: "/backend"
@@ -55,19 +46,9 @@ updates:
     labels:
       - "dependencies"
       - "docker"
-
   # Docker base images — frontend
   - package-ecosystem: "docker"
     directory: "/frontend"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-      - "docker"
-
-  # Docker base images — vehicle-service
-  - package-ecosystem: "docker"
-    directory: "/vehicle-service"
     schedule:
       interval: "weekly"
     labels:

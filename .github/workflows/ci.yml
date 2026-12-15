@@ -64,17 +64,3 @@ jobs:
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
           PLAYWRIGHT_SKIP_WEBSERVER: "1"
-
-  vehicle-service:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Install vehicle service deps
-        run: pip install -r vehicle-service/requirements.txt
-      - name: Install pytest
-        run: pip install pytest
-      - name: Run vehicle service tests
-        run: pytest vehicle-service/tests/

@@ -37,15 +37,7 @@ else if (string.Equals(vehicleConfig.Provider, "skoda_connect", StringComparison
 }
 else
 {
-    builder.Services.AddHttpClient<IVehicleDataProvider, RemoteVehicleProvider>(client =>
-    {
-        client.BaseAddress = new Uri(vehicleConfig.BaseUrl);
-        client.Timeout = TimeSpan.FromSeconds(10);
-    })
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        UseProxy = false
-    });
+    builder.Services.AddSingleton<IVehicleDataProvider, DummyVehicleProvider>();
 }
 builder.Services.AddCors(options =>
 {

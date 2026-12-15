@@ -10,11 +10,8 @@ public class VehicleIntegrationOptions
     /// <summary>Whether vehicle integration is enabled.</summary>
     public bool Enabled { get; set; } = false;
 
-    /// <summary>Base URL of the vehicle-service (Python FastAPI).</summary>
-    public string BaseUrl { get; set; } = "http://vehicle-service:8100";
-
-    /// <summary>Provider to use: remote, dummy, or skoda_connect.</summary>
-    public string Provider { get; set; } = "remote";
+    /// <summary>Provider to use: dummy or skoda_connect.</summary>
+    public string Provider { get; set; } = "dummy";
 
     /// <summary>Škoda Connect public API base URL.</summary>
     public string SkodaConnectBaseUrl { get; set; } = "https://public.api.connect.skoda-auto.cz";

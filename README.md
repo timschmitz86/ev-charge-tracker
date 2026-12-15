@@ -63,13 +63,7 @@ A Playwright smoke test is included for the frontend to verify that the app stil
    cp env.sample .env
    ```
 
-3. If using the remote vehicle-service provider, set up its env file:
-
-   ```bash
-   cp vehicle-service/.env.example vehicle-service/.env
-   ```
-
-4. Start all services:
+3. Start all services:
 
    ```bash
    docker compose up --build
@@ -79,15 +73,13 @@ Services are exposed on:
 
 - Frontend: `http://localhost:3000`
 - Backend: `http://localhost:5000`
-- Vehicle service: `http://localhost:8100`
 
 ## Container image versions and releases
 
-GitHub Actions publishes the backend, frontend, and vehicle-service images to GHCR on every push to `main`. Every image receives a mutable `latest` tag and an immutable `sha-<shortsha>` tag. When files inside a component directory change, that component also receives a SemVer patch tag and a matching Git tag:
+GitHub Actions publishes the backend and frontend images to GHCR on every push to `main`. Every image receives a mutable `latest` tag and an immutable `sha-<shortsha>` tag. When files inside a component directory change, that component also receives a SemVer patch tag and a matching Git tag:
 
 - `backend-vX.Y.Z`
 - `frontend-vX.Y.Z`
-- `vehicle-service-vX.Y.Z`
 
 Changes outside those component directories do not create a component version. Re-running a workflow for the same commit reuses its existing component version tag.
 
@@ -95,7 +87,7 @@ To create a project release, run the **Create Project Release** GitHub Actions w
 
 ### Production (Traefik)
 
-`docker-compose.prod.yml` exposes the frontend through Traefik and keeps the backend and vehicle service off the public network.
+`docker-compose.prod.yml` exposes the frontend through Traefik and keeps the backend off the public network.
 
 **Prerequisites:**
 
@@ -121,13 +113,7 @@ To create a project release, run the **Create Project Release** GitHub Actions w
    TRAEFIK_NETWORK=traefik   # must match your Traefik Docker network name
    ```
 
-3. Set up the vehicle service env file:
-
-   ```bash
-   cp vehicle-service/.env.example vehicle-service/.env
-   ```
-
-4. Start all services detached:
+3. Start all services detached:
 
    ```bash
    docker compose -f docker-compose.prod.yml up --build -d
@@ -142,12 +128,10 @@ Copy `env.sample` to `.env` in the repo root and adjust values:
 | `ASPNETCORE_ENVIRONMENT` | ASP.NET environment | `Production` |
 | `DATA_FILE_PATH` | Backend JSON data file path | `/app/data/data.json` |
 | `VEHICLE_INTEGRATION_ENABLED` | Enable vehicle integration | `true` |
-| `VEHICLE_INTEGRATION_PROVIDER` | Vehicle provider (`remote`, `dummy`, or `skoda_connect`) | `remote` |
-| `VEHICLE_INTEGRATION_BASE_URL` | Vehicle service base URL | `http://vehicle-service:8100` |
+| `VEHICLE_INTEGRATION_PROVIDER` | Vehicle provider (`dummy` or `skoda_connect`) | `skoda_connect` |
 | `SKODA_CONNECT_BASE_URL` | Škoda Connect API base URL | `https://public.api.connect.skoda-auto.cz` |
 | `SKODA_CONNECT_API_KEY` | Škoda Connect API key (when using `skoda_connect`) | - |
 | `SKODA_CONNECT_VIN` | VIN covered by the Škoda Connect API key | - |
-| `VEHICLE_SERVICE_ENV_FILE` | Path to vehicle service env file | `./vehicle-service/.env` |
 | `TRAEFIK_ENABLE` | Enable Traefik labels (prod compose) | `true` |
 | `TRAEFIK_HOST` | Public hostname for Traefik router | `example.com` |
 | `TRAEFIK_ENTRYPOINTS` | Traefik entrypoints | `websecure` |
@@ -399,7 +383,6 @@ This project is licensed under **GPL-3.0-or-later**.
 - Frontend (MIT): `react`, `react-dom`, `react-router-dom`, `vite`, `vite-plugin-pwa`, `eslint`, `@eslint/js`, `@vitejs/plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `@types/react`, `@types/react-dom`
 - Frontend (Apache-2.0): `sharp`
 - Backend (MIT): `Microsoft.AspNetCore.OpenApi`
-- Python dependencies: `fastapi`, `uvicorn[standard]`, `python-dotenv`, `myskoda` (verify licenses before release)
 
 ### Contributing and Security
 
@@ -412,7 +395,6 @@ Costs are exported with **5 decimal places** for precision.
 
 The application supports automatic retrieval of your vehicle's current mileage to pre-fill the "Car Mileage" field when starting a new charging session. Configure the provider with `VEHICLE_INTEGRATION_PROVIDER`:
 
-- `remote` calls the separate Python `vehicle-service` (the default).
 - `skoda_connect` calls the Škoda Connect Public API directly from the backend.
 - `dummy` disables mileage retrieval while leaving the integration enabled.
 
@@ -420,21 +402,10 @@ The application supports automatic retrieval of your vehicle's current mileage t
 
 ```
 /backend          → .NET 11 Web API (existing)
-/vehicle-service  → Python FastAPI (new, optional)
 /frontend         → React + Vite (existing)
 ```
 
-The vehicle-service is a provider-based abstraction layer that supports multiple vehicle brands. Currently implemented:
-
-| Provider | Library  | Status |
-|----------|----------|--------|
-| Skoda    | myskoda  | ✅      |
-| BMW      | —        | Planned |
-| Tesla    | —        | Planned |
-
 ### How to Enable
-
-#### Direct Škoda Connect provider
 
 The backend can call the Škoda Connect Public API directly. Create an API key in the MyŠkoda app and configure the root `.env` file:
 
@@ -447,60 +418,12 @@ SKODA_CONNECT_VIN=TMBJB9NY1RF123456
 
 The provider requests only odometer data, retries rate-limit and transient server errors, and does not log the API key or full VIN. See [the detailed Škoda Connect guide](backend/CarCharge.Api/Docs/skoda_connect.md) for API behavior and production secret guidance.
 
-#### Remote vehicle-service provider
-
-**1. Create the vehicle-service `.env` file:**
-
-```bash
-cp vehicle-service/.env.example vehicle-service/.env
-```
-
-Edit `vehicle-service/.env` with your credentials:
-
-```env
-VEHICLE_PROVIDER=skoda
-SKODA_USERNAME=your-email@example.com
-SKODA_PASSWORD=your-password
-VEHICLE_VIN=TMBJB9NY1RF123456
-VEHICLE_MAP=car1=TMBJB9NY1RF123456
-```
-
-**2. Select the remote provider in the backend:**
-
-In `.env`, set:
-
-```env
-VEHICLE_INTEGRATION_ENABLED=true
-VEHICLE_INTEGRATION_PROVIDER=remote
-```
-
-**3. Start with Docker Compose:**
-
-```bash
-docker compose up --build
-```
-
 ### How to Disable
 
-Set `VEHICLE_INTEGRATION_ENABLED=false` or `VEHICLE_INTEGRATION_PROVIDER=dummy` to disable mileage retrieval. The vehicle-service container may still start under Docker Compose, but the backend will not call it.
-
-### Vehicle Service API
-
-| Method | Endpoint                          | Description                |
-|--------|-----------------------------------|----------------------------|
-| GET    | `/vehicles/{vehicleId}/mileage`   | Get current odometer (km)  |
-| GET    | `/health`                         | Health check               |
-
-### Adding a New Vehicle Brand
-
-1. Create `vehicle-service/app/providers/your_brand_provider.py` implementing `VehicleProvider`
-2. Register it in `vehicle-service/app/providers/factory.py`
-3. Set `VEHICLE_PROVIDER=your_brand` in `.env`
-4. No changes needed in the .NET backend or React frontend
+Set `VEHICLE_INTEGRATION_ENABLED=false` or `VEHICLE_INTEGRATION_PROVIDER=dummy` to disable mileage retrieval.
 
 ### Security
 
-- For `remote`, vehicle credentials are stored only in `vehicle-service/.env`; the .NET backend does not handle manufacturer credentials.
 - For `skoda_connect`, store `SKODA_CONNECT_API_KEY` in Docker secrets, host environment variables, or GitHub secrets; never commit it.
 - The `.env` files must not be committed to version control.
 
@@ -590,7 +513,7 @@ Key behaviors:
 ### Offline Mileage Behavior
 
 **Vehicle Mileage Auto-Fill:**
-- **Online**: Automatically fetches mileage from vehicle service (if enabled) when starting new charge
+- **Online**: Automatically fetches mileage from the configured vehicle provider (if enabled) when starting new charge
 - **Offline**: Mileage fetch is skipped (no network available); user must enter manually
 - **Coming Online**: Auto-fetch resumes; if user returns before finishing charge, mileage is still available
 
