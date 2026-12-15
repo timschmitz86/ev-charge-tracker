@@ -12,6 +12,18 @@ services:
       - VehicleIntegration__SkodaConnectBaseUrl=${SKODA_CONNECT_BASE_URL:-https://public.api.connect.skoda-auto.cz}
       - VehicleIntegration__SkodaConnectApiKey=${SKODA_CONNECT_API_KEY:-}
       - VehicleIntegration__SkodaConnectVin=${SKODA_CONNECT_VIN:-}
+      - Mqtt__Enabled=${MQTT_ENABLED:-false}
+      - Mqtt__Host=${MQTT_HOST:-127.0.0.1}
+      - Mqtt__Port=${MQTT_PORT:-1883}
+      - Mqtt__Username=${MQTT_USERNAME:-}
+      - Mqtt__Password=${MQTT_PASSWORD:-}
+      - Mqtt__TopicPrefix=${MQTT_TOPIC_PREFIX:-ev-charge-tracker}
+      - Mqtt__UseTls=${MQTT_TLS:-false}
+      - Mqtt__ClientId=${MQTT_CLIENT_ID:-ev-charge-tracker}
+      - Mqtt__KeepaliveSeconds=${MQTT_KEEPALIVE_SECONDS:-60}
+      - Mqtt__QoS=${MQTT_QOS:-0}
+      - Mqtt__Retain=${MQTT_RETAIN:-false}
+      - ELECTRICITY_COST_PER_KWH=${ELECTRICITY_COST_PER_KWH:-0.30000}
     restart: unless-stopped
     networks:
       - carcharge-internal

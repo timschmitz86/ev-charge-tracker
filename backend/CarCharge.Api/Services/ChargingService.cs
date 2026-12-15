@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CarCharge.Api.Extensions;
+using CarCharge.Api.Interfaces;
 using CarCharge.Api.Models;
 
 namespace CarCharge.Api.Services;
@@ -10,6 +11,8 @@ public class ChargingService
     private readonly Lock _lock = new();
     private ChargingData _data = new();
     private readonly ILogger<ChargingService> _logger;
+    private readonly IConfiguration _configuration;
+    private readonly IChargingEventPublisher _eventPublisher;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -18,8 +21,15 @@ public class ChargingService
     };
 
     public ChargingService(IConfiguration configuration, ILogger<ChargingService> logger)
+        : this(configuration, logger, NullChargingEventPublisher.Instance)
+    {
+    }
+
+    public ChargingService(IConfiguration configuration, ILogger<ChargingService> logger, IChargingEventPublisher eventPublisher)
     {
         _logger = logger;
+        _configuration = configuration;
+        _eventPublisher = eventPublisher;
         _filePath = configuration.GetValue<string>("DataFilePath") ?? "data.json";
         Load();
     }
@@ -30,6 +40,18 @@ public class ChargingService
         {
             _logger.LogInformation("Data file not found at '{FilePath}', starting with empty data", _filePath.ToSafeString());
             _data = new ChargingData();
+            var environmentCost = _configuration.GetValue<decimal?>("ELECTRICITY_COST_PER_KWH");
+            if (environmentCost.HasValue)
+            {
+                if (environmentCost.Value < 0)
+                {
+                    _logger.LogWarning("ELECTRICITY_COST_PER_KWH is negative and was ignored");
+                }
+                else
+                {
+                    _data.KwCost = Math.Round(environmentCost.Value, 5, MidpointRounding.AwayFromZero);
+                }
+            }
             Save();
             return;
         }
@@ -71,6 +93,7 @@ public class ChargingService
 
     public ActiveSession StartCharging(StartChargingRequest request)
     {
+        ActiveSession? sessionToPublish = null;
         lock (_lock)
         {
             if (_data.ActiveSession is not null)
@@ -84,6 +107,7 @@ public class ChargingService
                 CreatedAt = DateTime.UtcNow,
                 KmStand = request.KmStand,
                 MeterStart = request.MeterStart,
+                KwCostAtStart = _data.KwCost,
                 ClientSessionId = request.ClientSessionId,
                 DeviceId = request.DeviceId
             };
@@ -92,91 +116,107 @@ public class ChargingService
             Save();
             _logger.LogInformation("Started charging session {SessionId} at meter {MeterStart} kWh, km stand {KmStand}",
                 session.Id, session.MeterStart, session.KmStand);
-            return session;
+            sessionToPublish = session;
         }
+        _eventPublisher.ChargingStarted(sessionToPublish!);
+        return sessionToPublish!;
     }
 
     public ChargingEntry FinishCharging(FinishChargingRequest request)
     {
+        ChargingEntry? entryToPublish = null;
         lock (_lock)
         {
-            // Handle case where ClientSessionId is provided
             if (request.ClientSessionId.HasValue)
             {
                 if (_data.ActiveSession is null)
                 {
-                    // No active session - check if we should allow unknown session (offline)
                     if (!request.AllowUnknownSession)
                     {
                         throw new InvalidOperationException("No active session to finish.");
                     }
-                    
-                    // Create orphan entry for offline finish of unknown session
-                    var meterStart = request.OptionalMeterStart ?? 0m;
-                    if (request.MeterEnd < meterStart)
+                    entryToPublish = FinishOrphanSession(request);
+                }
+                else
+                {
+                    if (_data.ActiveSession.ClientSessionId.HasValue &&
+                        _data.ActiveSession.ClientSessionId.Value != request.ClientSessionId.Value)
                     {
-                        throw new ArgumentException("MeterEnd must be >= MeterStart.");
+                        throw new SessionConflictException(
+                            _data.ActiveSession.ClientSessionId,
+                            request.ClientSessionId,
+                            "SESSION_MISMATCH");
                     }
 
-                    var orphanEntry = new ChargingEntry
-                    {
-                        Id = request.ClientSessionId.Value,
-                        CreatedAt = request.OfflineTimestamp ?? DateTime.UtcNow,
-                        KmStand = 0,
-                        MeterStart = meterStart,
-                        MeterEnd = request.MeterEnd,
-                        ChargedKwh = request.MeterEnd - meterStart,
-                        KwCostAtTime = _data.KwCost
-                    };
-                    _data.Entries.Add(orphanEntry);
-                    Save();
-                    _logger.LogInformation("Finished offline/orphan session {EntryId}: {ChargedKwh:F3} kWh charged",
-                        orphanEntry.Id, orphanEntry.ChargedKwh);
-                    return orphanEntry;
-                }
-                
-                // Active session exists - verify clientSessionId matches
-                if (_data.ActiveSession.ClientSessionId.HasValue && 
-                    _data.ActiveSession.ClientSessionId.Value != request.ClientSessionId.Value)
-                {
-                    throw new SessionConflictException(
-                        _data.ActiveSession.ClientSessionId,
-                        request.ClientSessionId,
-                        "SESSION_MISMATCH");
+                    entryToPublish = FinishActiveSession(request);
                 }
             }
             else
             {
-                // No ClientSessionId provided - use legacy behavior
                 if (_data.ActiveSession is null)
                 {
                     throw new InvalidOperationException("No active session to finish.");
                 }
+
+                entryToPublish = FinishActiveSession(request);
             }
-
-            if (request.MeterEnd < _data.ActiveSession.MeterStart)
-            {
-                throw new ArgumentException("MeterEnd must be >= MeterStart.");
-            }
-
-            var entry = new ChargingEntry
-            {
-                Id = _data.ActiveSession.Id,
-                CreatedAt = _data.ActiveSession.CreatedAt,
-                KmStand = _data.ActiveSession.KmStand,
-                MeterStart = _data.ActiveSession.MeterStart,
-                MeterEnd = request.MeterEnd,
-                ChargedKwh = request.MeterEnd - _data.ActiveSession.MeterStart,
-                KwCostAtTime = _data.KwCost
-            };
-
-            _data.Entries.Add(entry);
-            _data.ActiveSession = null;
-            Save();
-            _logger.LogInformation("Finished charging session {EntryId}: {ChargedKwh:F3} kWh charged, km stand {KmStand}",
-                entry.Id, entry.ChargedKwh, entry.KmStand);
-            return entry;
         }
+        _eventPublisher.ChargingFinished(entryToPublish!);
+        return entryToPublish!;
+    }
+
+    private ChargingEntry FinishOrphanSession(FinishChargingRequest request)
+    {
+        var meterStart = request.OptionalMeterStart ?? 0m;
+        if (request.MeterEnd < meterStart)
+        {
+            throw new ArgumentException("MeterEnd must be >= MeterStart.");
+        }
+
+        var entry = new ChargingEntry
+        {
+            Id = request.ClientSessionId!.Value,
+            CreatedAt = request.OfflineTimestamp ?? DateTime.UtcNow,
+            FinishedAt = request.OfflineTimestamp ?? DateTime.UtcNow,
+            KmStand = 0,
+            MeterStart = meterStart,
+            MeterEnd = request.MeterEnd,
+            ChargedKwh = request.MeterEnd - meterStart,
+            KwCostAtTime = _data.KwCost
+        };
+
+        _data.Entries.Add(entry);
+        Save();
+        _logger.LogInformation("Finished offline/orphan session {EntryId}: {ChargedKwh:F3} kWh charged",
+            entry.Id, entry.ChargedKwh);
+        return entry;
+    }
+
+    private ChargingEntry FinishActiveSession(FinishChargingRequest request)
+    {
+        if (request.MeterEnd < _data.ActiveSession!.MeterStart)
+        {
+            throw new ArgumentException("MeterEnd must be >= MeterStart.");
+        }
+
+        var entry = new ChargingEntry
+        {
+            Id = _data.ActiveSession.Id,
+            CreatedAt = _data.ActiveSession.CreatedAt,
+            FinishedAt = DateTime.UtcNow,
+            KmStand = _data.ActiveSession.KmStand,
+            MeterStart = _data.ActiveSession.MeterStart,
+            MeterEnd = request.MeterEnd,
+            ChargedKwh = request.MeterEnd - _data.ActiveSession.MeterStart,
+            KwCostAtTime = _data.ActiveSession.KwCostAtStart
+        };
+
+        _data.Entries.Add(entry);
+        _data.ActiveSession = null;
+        Save();
+        _logger.LogInformation("Finished charging session {EntryId}: {ChargedKwh:F3} kWh charged, km stand {KmStand}",
+            entry.Id, entry.ChargedKwh, entry.KmStand);
+        return entry;
     }
 
     public decimal GetKwCost()
@@ -198,6 +238,7 @@ public class ChargingService
             _data.KwCost = Math.Round(kwCost, 5, MidpointRounding.AwayFromZero);
             Save();
             _logger.LogInformation("kWh cost updated to {KwCost}", _data.KwCost);
+            _eventPublisher.CostChanged(_data.KwCost);
         }
     }
 

@@ -11,7 +11,18 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
     });
 
-builder.Services.AddSingleton<ChargingService>();
+builder.Services.Configure<MqttOptions>(
+    builder.Configuration.GetSection(MqttOptions.SectionName));
+builder.Services.AddSingleton<MqttHostedService>();
+builder.Services.AddSingleton<IChargingEventPublisher>(sp => sp.GetRequiredService<MqttHostedService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttHostedService>());
+builder.Services.AddSingleton<ChargingService>(sp =>
+{
+    var configuration = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<ChargingService>>();
+    var eventPublisher = sp.GetRequiredService<IChargingEventPublisher>();
+    return new ChargingService(configuration, logger, eventPublisher);
+});
 
 // Vehicle integration — optional, config-driven
 var vehicleConfig = builder.Configuration.GetSection(VehicleIntegrationOptions.SectionName)

@@ -132,6 +132,18 @@ Copy `env.sample` to `.env` in the repo root and adjust values:
 | `SKODA_CONNECT_BASE_URL` | Škoda Connect API base URL | `https://public.api.connect.skoda-auto.cz` |
 | `SKODA_CONNECT_API_KEY` | Škoda Connect API key (when using `skoda_connect`) | - |
 | `SKODA_CONNECT_VIN` | VIN covered by the Škoda Connect API key | - |
+| `MQTT_ENABLED` | Enable MQTT integration | `false` |
+| `MQTT_HOST` | MQTT broker hostname or IP address | `127.0.0.1` |
+| `MQTT_PORT` | MQTT broker port | `1883` |
+| `MQTT_USERNAME` | MQTT username | - |
+| `MQTT_PASSWORD` | MQTT password | - |
+| `MQTT_TOPIC_PREFIX` | Base topic prefix | `ev-charge-tracker` |
+| `MQTT_TLS` | Enable TLS | `false` |
+| `MQTT_CLIENT_ID` | MQTT client ID | `ev-charge-tracker` |
+| `MQTT_KEEPALIVE_SECONDS` | MQTT keepalive interval | `60` |
+| `MQTT_QOS` | MQTT QoS (`0`, `1`, or `2`) | `0` |
+| `MQTT_RETAIN` | Retain published state/event messages | `false` |
+| `ELECTRICITY_COST_PER_KWH` | Environment fallback for electricity cost | `0.30000` |
 | `TRAEFIK_ENABLE` | Enable Traefik labels (prod compose) | `true` |
 | `TRAEFIK_HOST` | Public hostname for Traefik router | `example.com` |
 | `TRAEFIK_ENTRYPOINTS` | Traefik entrypoints | `websecure` |
@@ -382,7 +394,7 @@ This project is licensed under **GPL-3.0-or-later**.
 
 - Frontend (MIT): `react`, `react-dom`, `react-router-dom`, `vite`, `vite-plugin-pwa`, `eslint`, `@eslint/js`, `@vitejs/plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `@types/react`, `@types/react-dom`
 - Frontend (Apache-2.0): `sharp`
-- Backend (MIT): `Microsoft.AspNetCore.OpenApi`
+- Backend (MIT): `Microsoft.AspNetCore.OpenApi`, `MQTTnet`
 
 ### Contributing and Security
 
@@ -417,6 +429,65 @@ SKODA_CONNECT_VIN=TMBJB9NY1RF123456
 ```
 
 The provider requests only odometer data, retries rate-limit and transient server errors, and does not log the API key or full VIN. See [the detailed Škoda Connect guide](backend/CarCharge.Api/Docs/skoda_connect.md) for API behavior and production secret guidance.
+
+## MQTT Integration (Optional)
+
+Set `MQTT_ENABLED=true` to publish charging activity and remote-configure the electricity cost. MQTT is disabled by default. An unavailable broker or invalid broker settings are logged and never prevent the charging API from operating.
+
+MQTT passwords are not logged. With `MQTT_TLS=true`, the broker is verified using the system trust store.
+
+### Topics
+
+All topics use `MQTT_TOPIC_PREFIX` (default `ev-charge-tracker`) as their base.
+
+| Topic | Direction | Payload |
+|-------|-----------|---------|
+| `{prefix}/event/charging_started` | Published | JSON start event |
+| `{prefix}/event/charging_finished` | Published | JSON end event |
+| `{prefix}/state/meter_kwh` | Published | Current meter reading in kWh |
+| `{prefix}/state/car_km` | Published | Current vehicle mileage in km |
+| `{prefix}/state/charged_kwh` | Published | Energy charged in the latest session in kWh |
+| `{prefix}/state/charging_cost` | Published | Latest session cost in the configured currency |
+| `{prefix}/state/cost_per_kwh` | Published | Active electricity cost per kWh |
+| `{prefix}/state/charging_active` | Published | `true` or `false` |
+| `{prefix}/config/cost_per_kwh/set` | Subscribed | Plain decimal, for example `0.42` |
+| `{prefix}/config/cost_per_kwh/state` | Published | Active electricity cost per kWh |
+
+The MQTT integration publishes Home Assistant MQTT discovery payloads under `homeassistant/sensor/{clientId}/.../config` and `homeassistant/device_automation/{clientId}/.../config`.
+
+### Charging Start Payload
+
+```json
+{
+  "timestamp": "2026-12-12T10:15:30.0000000Z",
+  "meter_kwh": 12345.67,
+  "car_km": 18342,
+  "cost_per_kwh": 0.42
+}
+```
+
+### Charging End Payload
+
+```json
+{
+  "timestamp": "2026-12-12T12:30:45.0000000Z",
+  "meter_kwh": 12371.17,
+  "charged_kwh": 25.50,
+  "car_km": 18342,
+  "cost": 10.71,
+  "cost_per_kwh": 0.42
+}
+```
+
+Timestamps use ISO 8601 round-trip UTC format and end with `Z`. `meter_kwh` and `charged_kwh` are kWh, `car_km` is kilometres, and `cost`/`cost_per_kwh` use the application currency.
+
+### Cost Precedence and Persistence
+
+- The application loads the persisted `KwCost` value from its JSON data file.
+- `ELECTRICITY_COST_PER_KWH` is applied as an environment fallback only while no remote/persisted cost update has been recorded.
+- Valid values received on `{prefix}/config/cost_per_kwh/set`, or set through the existing REST cost endpoint, take precedence and are persisted in the JSON data file.
+- Negative or malformed MQTT values are rejected and logged as warnings. The active value is unchanged.
+- MQTT can use its retained-message configuration through `MQTT_RETAIN`; this is independent of application JSON persistence.
 
 ### How to Disable
 
