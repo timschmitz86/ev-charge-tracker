@@ -205,6 +205,26 @@ public class ChargingServiceTests : IDisposable
         Assert.Contains("KwCost must be >= 0", ex.Message);
     }
 
+    [Fact]
+    public void FinishCharging_UsesCostSnapshotCapturedAtStart()
+    {
+        _service.SetKwCost(0.42m);
+        var session = _service.StartCharging(new StartChargingRequest
+        {
+            KmStand = 1000,
+            MeterStart = 100m
+        });
+
+        _service.SetKwCost(0.55m);
+        var entry = _service.FinishCharging(new FinishChargingRequest { MeterEnd = 125m });
+
+        Assert.Equal(0.42m, session.CostPerKwh);
+        Assert.Equal(0.42m, entry.KwCostAtTime);
+        Assert.True(entry.KwCostAtTime.HasValue);
+        Assert.Equal(25m * 0.42m, entry.ChargedKwh * entry.KwCostAtTime!.Value);
+        Assert.True(entry.FinishedAt >= entry.CreatedAt);
+    }
+
     #endregion
 
     #region New Offline Functionality Tests

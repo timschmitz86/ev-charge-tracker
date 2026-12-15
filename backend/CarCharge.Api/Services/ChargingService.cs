@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CarCharge.Api.Extensions;
+using CarCharge.Api.Interfaces;
 using CarCharge.Api.Models;
 
 namespace CarCharge.Api.Services;
@@ -10,6 +11,8 @@ public class ChargingService
     private readonly Lock _lock = new();
     private ChargingData _data = new();
     private readonly ILogger<ChargingService> _logger;
+    private readonly IConfiguration _configuration;
+    private readonly IMqttPublisher _mqttPublisher;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -18,8 +21,15 @@ public class ChargingService
     };
 
     public ChargingService(IConfiguration configuration, ILogger<ChargingService> logger)
+        : this(configuration, logger, NullMqttPublisher.Instance)
+    {
+    }
+
+    public ChargingService(IConfiguration configuration, ILogger<ChargingService> logger, IMqttPublisher mqttPublisher)
     {
         _logger = logger;
+        _configuration = configuration;
+        _mqttPublisher = mqttPublisher;
         _filePath = configuration.GetValue<string>("DataFilePath") ?? "data.json";
         Load();
     }
@@ -36,6 +46,22 @@ public class ChargingService
 
         var json = File.ReadAllText(_filePath);
         _data = JsonSerializer.Deserialize<ChargingData>(json, JsonOptions) ?? new ChargingData();
+        if (!_data.KwCostFromRemote)
+        {
+            var environmentCost = _configuration.GetValue<decimal?>("ELECTRICITY_COST_PER_KWH");
+            if (environmentCost.HasValue)
+            {
+                if (environmentCost.Value < 0)
+                {
+                    _logger.LogWarning("ELECTRICITY_COST_PER_KWH is negative and was ignored");
+                }
+                else
+                {
+                    _data.KwCost = Math.Round(environmentCost.Value, 5, MidpointRounding.AwayFromZero);
+                    Save();
+                }
+            }
+        }
         _logger.LogInformation("Loaded {Count} charging entries from '{FilePath}'", _data.Entries.Count, _filePath.ToSafeString());
     }
 
@@ -71,6 +97,8 @@ public class ChargingService
 
     public ActiveSession StartCharging(StartChargingRequest request)
     {
+        ActiveSession? sessionToPublish = null;
+        decimal costToPublish = 0;
         lock (_lock)
         {
             if (_data.ActiveSession is not null)
@@ -84,6 +112,7 @@ public class ChargingService
                 CreatedAt = DateTime.UtcNow,
                 KmStand = request.KmStand,
                 MeterStart = request.MeterStart,
+                CostPerKwh = _data.KwCost,
                 ClientSessionId = request.ClientSessionId,
                 DeviceId = request.DeviceId
             };
@@ -92,12 +121,17 @@ public class ChargingService
             Save();
             _logger.LogInformation("Started charging session {SessionId} at meter {MeterStart} kWh, km stand {KmStand}",
                 session.Id, session.MeterStart, session.KmStand);
-            return session;
+            sessionToPublish = session;
+            costToPublish = session.CostPerKwh;
         }
+        _mqttPublisher.PublishChargingStarted(sessionToPublish!, costToPublish);
+        return sessionToPublish!;
     }
 
     public ChargingEntry FinishCharging(FinishChargingRequest request)
     {
+        ChargingEntry? entryToPublish = null;
+        decimal costToPublish = 0;
         lock (_lock)
         {
             // Handle case where ClientSessionId is provided
@@ -122,6 +156,7 @@ public class ChargingService
                     {
                         Id = request.ClientSessionId.Value,
                         CreatedAt = request.OfflineTimestamp ?? DateTime.UtcNow,
+                        FinishedAt = request.OfflineTimestamp ?? DateTime.UtcNow,
                         KmStand = 0,
                         MeterStart = meterStart,
                         MeterEnd = request.MeterEnd,
@@ -132,7 +167,9 @@ public class ChargingService
                     Save();
                     _logger.LogInformation("Finished offline/orphan session {EntryId}: {ChargedKwh:F3} kWh charged",
                         orphanEntry.Id, orphanEntry.ChargedKwh);
-                    return orphanEntry;
+                    entryToPublish = orphanEntry;
+                    costToPublish = orphanEntry.KwCostAtTime ?? _data.KwCost;
+                    goto PublishAndReturnOrphan;
                 }
                 
                 // Active session exists - verify clientSessionId matches
@@ -163,11 +200,12 @@ public class ChargingService
             {
                 Id = _data.ActiveSession.Id,
                 CreatedAt = _data.ActiveSession.CreatedAt,
+                FinishedAt = DateTime.UtcNow,
                 KmStand = _data.ActiveSession.KmStand,
                 MeterStart = _data.ActiveSession.MeterStart,
                 MeterEnd = request.MeterEnd,
                 ChargedKwh = request.MeterEnd - _data.ActiveSession.MeterStart,
-                KwCostAtTime = _data.KwCost
+                KwCostAtTime = _data.ActiveSession.CostPerKwh
             };
 
             _data.Entries.Add(entry);
@@ -175,8 +213,15 @@ public class ChargingService
             Save();
             _logger.LogInformation("Finished charging session {EntryId}: {ChargedKwh:F3} kWh charged, km stand {KmStand}",
                 entry.Id, entry.ChargedKwh, entry.KmStand);
-            return entry;
+            entryToPublish = entry;
+            costToPublish = entry.KwCostAtTime ?? _data.KwCost;
         }
+        _mqttPublisher.PublishChargingFinished(entryToPublish!, costToPublish);
+        return entryToPublish!;
+
+    PublishAndReturnOrphan:
+        _mqttPublisher.PublishChargingFinished(entryToPublish!, costToPublish);
+        return entryToPublish!;
     }
 
     public decimal GetKwCost()
@@ -189,6 +234,11 @@ public class ChargingService
 
     public void SetKwCost(decimal kwCost)
     {
+        SetKwCost(kwCost, fromRemote: true);
+    }
+
+    public void SetKwCost(decimal kwCost, bool fromRemote)
+    {
         lock (_lock)
         {
             if (kwCost < 0)
@@ -196,8 +246,13 @@ public class ChargingService
                 throw new ArgumentException("KwCost must be >= 0.");
             }
             _data.KwCost = Math.Round(kwCost, 5, MidpointRounding.AwayFromZero);
+            if (fromRemote)
+            {
+                _data.KwCostFromRemote = true;
+            }
             Save();
             _logger.LogInformation("kWh cost updated to {KwCost}", _data.KwCost);
+            _mqttPublisher.PublishCostState(_data.KwCost);
         }
     }
 
